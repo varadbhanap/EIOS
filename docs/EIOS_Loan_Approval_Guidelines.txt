@@ -1,0 +1,60 @@
+EIOS FINANCIAL SERVICES
+Loan Approval Guidelines
+Effective: FY 2025-26
+
+1. STANDARD APPROVAL PATHWAY
+   Applications meeting all thresholds in the Credit Risk Policy
+   (Sections 1 through 8) with no flags under Sections 9 or 10 may
+   proceed through standard approval without additional review.
+
+2. SECONDARY APPROVAL TRIGGERS
+   The following conditions require secondary approval from a senior
+   credit officer: income-to-obligation ratio between 50% and 65%,
+   average external assessment score between 0.15 and 0.3, or applicant
+   located in a high regional risk tier.
+
+3. MANDATORY REJECTION CRITERIA
+   Applications must not be approved, under any pathway, if: the
+   income-to-obligation ratio exceeds 65%, the average external
+   assessment score is below 0.15, or the applicant is below the
+   minimum age requirement.
+
+4. PREDICTIVE RISK MODEL ESCALATION
+   Applications assigned a "High" risk category by the automated
+   predictive risk model must be escalated for secondary approval
+   regardless of other qualifying criteria being met.
+
+5. STATISTICAL ANOMALY ESCALATION
+   Applications flagged as statistical anomalies by the automated audit
+   system, such as unusually large credit amounts relative to the
+   applicant population, must be escalated for manual review and cannot
+   be auto-approved.
+
+6. PRIOR APPLICATION HISTORY REVIEW
+   Applicants with a record of prior rejected applications at this
+   institution must have the reason for prior rejection reviewed and
+   documented before a new application may proceed to approval.
+
+7. DOCUMENTATION REQUIREMENTS BY RISK TIER
+   Standard-tier applications require income and identity verification
+   only. Secondary-approval-tier applications additionally require
+   employment verification and, where applicable, bureau credit report
+   confirmation.
+
+8. CONDITIONAL APPROVAL WITH COLLATERAL OR GUARANTOR
+   Applications that would otherwise fall under Mandatory Rejection
+   Criteria (Section 3) solely due to income-to-obligation ratio may be
+   considered for conditional approval if supported by acceptable
+   collateral or a qualifying guarantor, subject to committee review.
+
+9. QUARTERLY AUDIT REQUIREMENT
+   All approved loans are subject to quarterly retrospective audit
+   against the Credit Risk Policy. Any approval found to have violated
+   Sections 1 through 10 of that policy at the time of approval must be
+   reported to the Risk Management Committee.
+
+10. POLICY EXCEPTION ESCALATION PATH
+    Any deviation from these guidelines, including approvals granted
+    outside the standard and secondary pathways described above, must
+    be individually authorized in writing by the Risk Management
+    Committee and recorded in the quarterly audit log.

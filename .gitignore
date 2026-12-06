@@ -32,3 +32,12 @@ logs/*.jsonl
 # Editor folders
 .vscode/
 .idea/
+
+# React frontend build & dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Local archive & extracted policy copies
+data.zip
+data/*.txt

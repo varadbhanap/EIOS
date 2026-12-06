@@ -352,12 +352,17 @@ def _load_documents():
     chunks, sources = [], []
 
     for filename in os.listdir(DOCS_DIR):
-        if not filename.lower().endswith(".pdf"):
-            continue
+        lower = filename.lower()
         path = os.path.join(DOCS_DIR, filename)
-        doc = pymupdf.open(path)
-        full_text = "".join(page.get_text() for page in doc)
-        doc.close()
+        if lower.endswith(".pdf"):
+            doc = pymupdf.open(path)
+            full_text = "".join(page.get_text() for page in doc)
+            doc.close()
+        elif lower.endswith(".txt"):
+            with open(path, "r", encoding="utf-8") as f:
+                full_text = f.read()
+        else:
+            continue
 
         raw_chunks = re.split(r"\n\s*\n", full_text)
         for chunk in raw_chunks:

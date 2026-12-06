@@ -25,7 +25,9 @@ NOTE: To switch providers later, change only the MODEL line below, e.g.
 import asyncio
 import copy
 import os
+import sys
 import time
+from dotenv import load_dotenv
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain.agents import create_agent
 
@@ -207,11 +209,29 @@ RETRY_REMINDER = (
 
 MCP_CONFIG = {
     "eios": {
-        "command": "python",
+        "command": sys.executable,
         "args": ["mcp_server.py"],
         "transport": "stdio",
     }
 }
+
+
+def _refresh_api_key_env():
+    """
+    Loads .env (if present) and, on Windows, syncs GROQ_API_KEY from the User
+    registry so keys updated via `setx` work without restarting the IDE.
+    """
+    load_dotenv(override=True)
+    if os.name == "nt" and not os.path.exists(".env"):
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                user_val, _ = winreg.QueryValueEx(key, "GROQ_API_KEY")
+                if user_val:
+                    os.environ["GROQ_API_KEY"] = user_val.strip()
+        except OSError:
+            pass
 
 
 async def connect_tools():
@@ -222,6 +242,7 @@ async def connect_tools():
     The actual agent, with freshly-limited tool copies, is built fresh
     inside ask() for every question instead.
     """
+    _refresh_api_key_env()
     if not os.environ.get("GROQ_API_KEY"):
         raise RuntimeError(
             "GROQ_API_KEY is not set. See the instructions at the top "
@@ -241,13 +262,14 @@ def _is_nonexistent_tool_error(exc) -> bool:
     return "which was not in request.tools" in msg or "tool_use_failed" in msg
 
 
-async def ask(raw_tools, question: str):
-    print(f"\n{'=' * 70}")
-    print(f"QUESTION: {question}")
-    print(f"{'=' * 70}")
-
-    print("\n(waiting for first response, this can take 10-60+ seconds "
-          "on the free tier, especially after a retry, this is normal)")
+async def stream_ask(raw_tools, question: str):
+    """
+    Async generator yielding structured step, tool-call, tool-result, and
+    final-answer events for both the terminal engine and the FastAPI UI.
+    """
+    _refresh_api_key_env()
+    overall_start = time.time()
+    yield {"type": "start", "question": question}
 
     for attempt in (1, 2):
         system_prompt = SYSTEM_PROMPT if attempt == 1 else SYSTEM_PROMPT + RETRY_REMINDER
@@ -279,29 +301,80 @@ async def ask(raw_tools, question: str):
                 elapsed = time.time() - last_step_time
                 last_step_time = time.time()
                 for node_name, node_output in chunk.items():
-                    print(f"\n[Step {step_num}] Node: {node_name}  (+{elapsed:.1f}s)")
+                    events = []
                     messages = node_output.get("messages", [])
                     for msg in messages:
                         all_messages.append(msg)
                         msg_type = type(msg).__name__
                         if msg_type == "AIMessage" and getattr(msg, "tool_calls", None):
                             for call in msg.tool_calls:
-                                print(f"  [TOOL CALL] {call['name']}({call['args']})")
+                                events.append({
+                                    "kind": "tool_call",
+                                    "name": call["name"],
+                                    "args": call["args"],
+                                })
                         elif msg_type == "ToolMessage":
-                            content_preview = str(msg.content)[:150]
-                            print(f"  [TOOL RESULT] {content_preview}...")
+                            content_str = str(msg.content)
+                            events.append({
+                                "kind": "tool_result",
+                                "name": getattr(msg, "name", None),
+                                "preview": content_str[:400],
+                                "content": content_str,
+                            })
                         elif msg_type == "AIMessage" and msg.content:
-                            print(f"  [MODEL RESPONSE] {str(msg.content)[:150]}...")
+                            events.append({
+                                "kind": "model_response",
+                                "preview": str(msg.content)[:300],
+                            })
+
+                    yield {
+                        "type": "step",
+                        "step": step_num,
+                        "node": node_name,
+                        "elapsed": round(elapsed, 2),
+                        "events": events,
+                    }
 
             final_answer = all_messages[-1].content if all_messages else "(no response)"
-            print(f"\n--- Final answer ---\n{final_answer}\n")
-            return final_answer
+            yield {
+                "type": "done",
+                "answer": final_answer,
+                "duration_seconds": round(time.time() - overall_start, 2),
+            }
+            return
 
         except Exception as e:
             if _is_nonexistent_tool_error(e) and attempt == 1:
-                print(f"\n[RETRY] The model tried to call a tool that doesn't exist "
-                      f"({e}). Retrying once with a corrective reminder...")
+                yield {"type": "retry", "attempt": 2, "error": str(e)}
                 continue
             raise
 
     raise RuntimeError("Failed after retry.")
+
+
+async def ask(raw_tools, question: str):
+    final_answer = "(no response)"
+    async for event in stream_ask(raw_tools, question):
+        etype = event["type"]
+        if etype == "start":
+            print(f"\n{'=' * 70}")
+            print(f"QUESTION: {question}")
+            print(f"{'=' * 70}")
+            print("\n(waiting for first response, this can take 10-60+ seconds "
+                  "on the free tier, especially after a retry, this is normal)")
+        elif etype == "step":
+            print(f"\n[Step {event['step']}] Node: {event['node']}  (+{event['elapsed']:.1f}s)")
+            for item in event["events"]:
+                if item["kind"] == "tool_call":
+                    print(f"  [TOOL CALL] {item['name']}({item['args']})")
+                elif item["kind"] == "tool_result":
+                    print(f"  [TOOL RESULT] {item['preview'][:150]}...")
+                elif item["kind"] == "model_response":
+                    print(f"  [MODEL RESPONSE] {item['preview'][:150]}...")
+        elif etype == "retry":
+            print(f"\n[RETRY] The model tried to call a tool that doesn't exist "
+                  f"({event['error']}). Retrying once with a corrective reminder...")
+        elif etype == "done":
+            final_answer = event["answer"]
+            print(f"\n--- Final answer ---\n{final_answer}\n")
+    return final_answer

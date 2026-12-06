@@ -1,0 +1,65 @@
+EIOS FINANCIAL SERVICES
+Credit Risk Policy
+Effective: FY 2025-26
+
+PURPOSE
+This policy establishes the risk thresholds that govern loan approval
+decisions at EIOS Financial Services. All applications must be assessed
+against these criteria before final approval.
+
+1. INCOME-TO-OBLIGATION RATIO
+   The annual loan annuity must not exceed 50% of the applicant's total
+   declared annual income. Applications exceeding this ratio require
+   secondary approval from a senior credit officer. Applications above
+   65% must not be approved under standard terms.
+
+2. CREDIT-TO-INCOME RATIO
+   The total credit amount extended must not exceed 6 times the
+   applicant's declared annual income. Applications exceeding this
+   multiple require senior underwriter review before proceeding.
+
+3. DOWN PAYMENT / GOODS FINANCING RATIO
+   For goods-linked loans, the financed credit amount must not exceed
+   95% of the underlying goods price. Applications financing the full
+   goods value with no effective down payment require additional
+   affordability verification.
+
+4. EXTERNAL BUREAU ASSESSMENT SCORE
+   Applicants are assessed using external bureau reference scores
+   (normalized 0 to 1, higher indicating lower risk). An average score
+   below 0.3 requires mandatory secondary review. An average score below
+   0.15 disqualifies the applicant from standard loan products entirely.
+
+5. EMPLOYMENT STABILITY REQUIREMENT
+   Applicants must demonstrate a minimum of 90 days of continuous
+   employment history at the time of application. Applicants with no
+   verifiable employment history require enhanced documentation and
+   cannot be approved through standard processing.
+
+6. APPLICANT AGE REQUIREMENTS
+   Applicants must be at least 21 years of age at the time of
+   application. Applicants above 65 years of age require additional
+   affordability documentation.
+
+7. HOUSEHOLD SIZE AND DEPENDENT ADJUSTMENT
+   Affordability calculations must account for household size. For
+   applicants with more than 3 dependents, the maximum permissible
+   income-to-obligation ratio (Section 1) is reduced by 10 percentage
+   points to account for higher household expenditure.
+
+8. REGIONAL RISK CLASSIFICATION
+   Applications originating from regions classified in the highest
+   regional risk rating tier require an additional layer of manual
+   review before approval, regardless of individual applicant score.
+
+9. PRIOR BUREAU CREDIT HISTORY REVIEW
+   Applicants with existing overdue or delinquent credit obligations
+   recorded with the credit bureau at the time of application must be
+   flagged for manual review, regardless of their current application's
+   standalone risk profile.
+
+10. IDENTITY AND REGISTRATION RECENCY CHECK
+    Applications where the applicant's identity document was issued or
+    their registration details were updated within 90 days prior to
+    application must be flagged for enhanced identity verification, as
+    recent changes are a recognized indicator of elevated fraud risk.
