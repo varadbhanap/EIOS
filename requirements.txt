@@ -19,7 +19,8 @@ mcp<2
 langchain
 langchain-mcp-adapters
 langchain-groq
-pymupdf
+# Pin pymupdf < 1.26 (or 1.25.5) to avoid pymupdf 2.x pulling onnxruntime + networkx (~135 MB)
+pymupdf==1.25.5
 python-dotenv
 
 # FastAPI backend wrapper
