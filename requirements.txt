@@ -12,16 +12,17 @@ numpy==1.26.4
 scikit-learn==1.5.2
 statsmodels==0.14.4
 lightgbm==4.5.0
-fastmcp>=3.4.7
+fastmcp>=3.4.7,<4
+mcp<2
 
-# Added when the agent (Component 4) is built:
-# langchain
-# langchain-anthropic
-# anthropic
+# Agent & policy retrieval
+langchain
+langchain-mcp-adapters
+langchain-groq
+pymupdf
+python-dotenv
 
-# Added when the policy retrieval tool is built:
-# pymupdf
-
-# Added when the FastAPI wrapper (UI integration) is built:
-# fastapi
-# uvicorn
+# FastAPI backend wrapper
+fastapi
+uvicorn
+python-multipart
