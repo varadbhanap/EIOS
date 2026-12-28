@@ -121,8 +121,11 @@ def detect_anomalies(table: str, column: str, z_thresh: float = 3.0) -> dict:
     """
     conn = get_connection()
     try:
+        cols_info = conn.execute(f"PRAGMA table_info({table})").fetchall()
+        col_names = {row[1] for row in cols_info}
+        id_expr = "SK_ID_CURR" if "SK_ID_CURR" in col_names else "rowid AS row_id"
         df = pd.read_sql_query(
-            f"SELECT SK_ID_CURR, {column} FROM {table} WHERE {column} IS NOT NULL",
+            f"SELECT {id_expr}, {column} FROM {table} WHERE {column} IS NOT NULL",
             conn,
         )
     finally:
@@ -336,22 +339,93 @@ _doc_chunks = None
 _doc_sources = None
 _vectorizer = None
 _doc_vectors = None
+_doc_fingerprint = None
+
+
+def _get_docs_fingerprint() -> tuple:
+    if not os.path.isdir(DOCS_DIR):
+        return ()
+    entries = []
+    for filename in sorted(os.listdir(DOCS_DIR)):
+        lower = filename.lower()
+        if lower.endswith(".pdf") or lower.endswith(".txt"):
+            path = os.path.join(DOCS_DIR, filename)
+            try:
+                stat = os.stat(path)
+                entries.append((filename, stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                continue
+    return tuple(entries)
+
+
+def reset_document_index():
+    """Clears the cached TF-IDF policy/document index so newly uploaded or deleted PDFs are re-indexed."""
+    global _doc_chunks, _doc_sources, _vectorizer, _doc_vectors, _doc_fingerprint
+    _doc_chunks = None
+    _doc_sources = None
+    _vectorizer = None
+    _doc_vectors = None
+    _doc_fingerprint = None
+
+
+def rebuild_document_index() -> dict:
+    """Rebuilds the document index immediately and returns document chunk stats."""
+    reset_document_index()
+    _load_documents()
+    return {
+        "total_chunks": len(_doc_chunks or []),
+        "indexed_files": sorted(set(_doc_sources or [])),
+    }
+
+
+def load_csv_to_table(file_path: str, table_name: str, chunk_size: int = 100_000) -> dict:
+    """Loads a CSV file into a SQLite table in chunks, consistent with load_data.py."""
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", table_name):
+        raise ValueError(
+            "Table name must start with a letter or underscore and contain only letters, numbers, and underscores."
+        )
+
+    conn = get_connection()
+    first_chunk = True
+    total_rows = 0
+    columns: list[str] = []
+    try:
+        for chunk in pd.read_csv(file_path, chunksize=chunk_size):
+            if first_chunk:
+                columns = [str(c) for c in chunk.columns]
+            chunk.to_sql(
+                table_name,
+                conn,
+                if_exists="replace" if first_chunk else "append",
+                index=False,
+            )
+            first_chunk = False
+            total_rows += len(chunk)
+    finally:
+        conn.close()
+
+    return {
+        "table": table_name,
+        "rows_loaded": total_rows,
+        "columns": columns,
+    }
 
 
 def _load_documents():
     """
-    Loads and indexes every PDF in docs/ once, then reuses the index.
-    Each PDF is split into paragraph-level chunks, policy sections are
-    naturally separated by blank lines, so each chunk ends up being one
-    coherent clause rather than a random fragment of text.
+    Loads and indexes every PDF and TXT document in docs/ once, then reuses
+    the index until files in docs/ change (so separate MCP subprocesses also
+    pick up newly uploaded or deleted PDFs automatically).
     """
-    global _doc_chunks, _doc_sources, _vectorizer, _doc_vectors
-    if _doc_chunks is not None:
+    global _doc_chunks, _doc_sources, _vectorizer, _doc_vectors, _doc_fingerprint
+    current_fp = _get_docs_fingerprint()
+    if _doc_chunks is not None and _doc_fingerprint == current_fp:
         return
 
+    os.makedirs(DOCS_DIR, exist_ok=True)
     chunks, sources = [], []
 
-    for filename in os.listdir(DOCS_DIR):
+    for filename in sorted(os.listdir(DOCS_DIR)):
         lower = filename.lower()
         path = os.path.join(DOCS_DIR, filename)
         if lower.endswith(".pdf"):
@@ -371,10 +445,13 @@ def _load_documents():
                 chunks.append(cleaned)
                 sources.append(filename)
 
+    _doc_fingerprint = current_fp
     if not chunks:
-        raise RuntimeError(
-            f"No PDF text found in '{DOCS_DIR}/'. Add policy PDFs there before using this tool."
-        )
+        _doc_chunks = []
+        _doc_sources = []
+        _vectorizer = None
+        _doc_vectors = None
+        return
 
     _doc_chunks = chunks
     _doc_sources = sources
@@ -391,6 +468,8 @@ def search_policy_documents(query: str, top_k: int = 3) -> dict:
     passages from real PDFs are returned, with a genuine relevance score.
     """
     _load_documents()
+    if not _doc_chunks or _vectorizer is None:
+        return {"query": query, "results_found": 0, "passages": []}
 
     query_vec = _vectorizer.transform([query])
     similarities = cosine_similarity(query_vec, _doc_vectors)[0]

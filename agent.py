@@ -24,6 +24,7 @@ NOTE: To switch providers later, change only the MODEL line below, e.g.
 
 import asyncio
 import copy
+import json
 import os
 import sys
 import time
@@ -146,10 +147,12 @@ Follow this Standard Operating Procedure for every question:
    the question, avoid SELECT * when joining tables, since one applicant
    can have many related records in bureau_credit_history or
    previous_applications, and a wide join can return an oversized,
-   automatically truncated result. If you are not certain a column name
-   exists in a table, call get_schema first to check the real column
-   names, rather than guessing, a wrong guess causes a query error and
-   wastes a step.
+   automatically truncated result. If you are not certain which tables
+   exist (for example, newly uploaded CSV tables), run
+   "SELECT name FROM sqlite_master WHERE type='table'" via
+   query_database first, and call get_schema to check real column names
+   rather than guessing, a wrong guess causes a query error and wastes a
+   step.
 
 2. ANALYZE: Once you have raw data, apply the relevant analysis tool:
    - find_anomalies to detect statistical outliers
@@ -180,14 +183,16 @@ Follow this Standard Operating Procedure for every question:
    was found, say so plainly, don't fabricate a plausible-sounding answer.
    Do any necessary arithmetic yourself, directly in this step.
 
-SCOPE: You can only answer questions about loan applications, the three
-database tables, and the policy/report documents you have access to. If
+SCOPE: You can only answer questions about loan applications, the database
+tables (including any newly uploaded CSV tables), and the policy/report
+documents in docs/ (including any newly uploaded PDFs). If
 a question is outside this scope, for example general knowledge
-questions, questions about other companies or datasets, or anything your
-tools genuinely cannot address, say so clearly and directly: state that
-this is outside what EIOS has data for, and do not attempt to answer
-from general knowledge. Do not guess or produce a plausible-sounding
-answer for something you have no real data on.
+questions, questions about other companies or datasets unrelated to your
+database and documents, or anything your tools genuinely cannot address,
+say so clearly and directly: state that this is outside what EIOS has
+data for, and do not attempt to answer from general knowledge. Do not
+guess or produce a plausible-sounding answer for something you have no
+real data on.
 
 Never skip step 1. Never state a number you did not get from a tool or
 calculate yourself from tool results. Never state a policy rule you did
@@ -262,20 +267,49 @@ def _is_nonexistent_tool_error(exc) -> bool:
     return "which was not in request.tools" in msg or "tool_use_failed" in msg
 
 
+def _parse_tool_result(raw_content):
+    """Best-effort parse of MCP ToolMessage content into structured JSON."""
+    if isinstance(raw_content, list):
+        texts = [
+            block.get("text", "")
+            for block in raw_content
+            if isinstance(block, dict) and "text" in block
+        ]
+        if texts:
+            combined = "\n".join(texts).strip()
+            try:
+                return json.loads(combined)
+            except Exception:
+                return {"raw": combined}
+        return raw_content
+    if isinstance(raw_content, dict):
+        return raw_content
+    if isinstance(raw_content, str):
+        stripped = raw_content.strip()
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, list):
+                return _parse_tool_result(parsed)
+            return parsed
+        except Exception:
+            return {"raw": raw_content}
+    return {"raw": str(raw_content)}
+
+
 async def stream_ask(raw_tools, question: str):
     """
-    Async generator yielding structured step, tool-call, tool-result, and
-    final-answer events for both the terminal engine and the FastAPI UI.
+    Async generator yielding structured step, tool-call, tool-result (with
+    parsed result JSON and timing), and final-answer events for both the
+    terminal engine and the FastAPI UI.
     """
     _refresh_api_key_env()
     overall_start = time.time()
     yield {"type": "start", "question": question}
 
+    retried = False
     for attempt in (1, 2):
         system_prompt = SYSTEM_PROMPT if attempt == 1 else SYSTEM_PROMPT + RETRY_REMINDER
 
-        # fresh, independently-limited tool copies every question, and
-        # every attempt, so a retry gets a clean call budget too
         agent = create_agent(
             model=MODEL,
             tools=wrap_tools_with_limits(raw_tools),
@@ -285,21 +319,19 @@ async def stream_ask(raw_tools, question: str):
         all_messages = []
         step_num = 0
         last_step_time = time.time()
+        pending_calls = {}
+        trace_records = []
 
         try:
             async for chunk in agent.astream(
                 {"messages": [{"role": "user", "content": question}]},
                 stream_mode="updates",
                 config={"recursion_limit": 26},
-                # raised from 14: the per-tool call limits above now
-                # structurally prevent runaway loops, so a lower ceiling
-                # is no longer needed to protect against them, and a
-                # higher one gives genuinely complex, multi-part
-                # questions enough room to actually finish.
             ):
                 step_num += 1
-                elapsed = time.time() - last_step_time
-                last_step_time = time.time()
+                now = time.time()
+                elapsed = now - last_step_time
+                last_step_time = now
                 for node_name, node_output in chunk.items():
                     events = []
                     messages = node_output.get("messages", [])
@@ -308,18 +340,59 @@ async def stream_ask(raw_tools, question: str):
                         msg_type = type(msg).__name__
                         if msg_type == "AIMessage" and getattr(msg, "tool_calls", None):
                             for call in msg.tool_calls:
+                                call_id = call.get("id") or f"{call['name']}_{len(trace_records)}"
+                                pending_calls[call_id] = {
+                                    "tool": call["name"],
+                                    "args": call["args"],
+                                    "started_at": now,
+                                }
                                 events.append({
                                     "kind": "tool_call",
+                                    "call_id": call_id,
                                     "name": call["name"],
                                     "args": call["args"],
                                 })
                         elif msg_type == "ToolMessage":
                             content_str = str(msg.content)
+                            parsed_result = _parse_tool_result(msg.content)
+                            call_id = getattr(msg, "tool_call_id", None)
+                            call_meta = pending_calls.pop(call_id, None) if call_id else None
+                            tool_duration = (
+                                round(elapsed, 2)
+                                if call_meta is None
+                                else round(max(0.01, now - call_meta["started_at"]), 2)
+                            )
+                            tool_name = getattr(msg, "name", None) or (call_meta["tool"] if call_meta else None)
+                            lower_content = content_str.lower()
+                            if isinstance(parsed_result, dict) and parsed_result.get("error"):
+                                step_status = "error"
+                            elif "that is the limit" in lower_content and "do not call it again" in lower_content:
+                                step_status = "limit_reached"
+                            elif isinstance(parsed_result, dict) and parsed_result.get("truncated"):
+                                step_status = "truncated"
+                            else:
+                                step_status = "ok"
+                            trace_entry = {
+                                "step": len(trace_records) + 1,
+                                "tool": tool_name,
+                                "args": call_meta["args"] if call_meta else {},
+                                "arguments": call_meta["args"] if call_meta else {},
+                                "result": parsed_result,
+                                "duration_seconds": tool_duration,
+                                "elapsed_seconds": tool_duration,
+                                "status": step_status,
+                            }
+                            trace_records.append(trace_entry)
                             events.append({
                                 "kind": "tool_result",
-                                "name": getattr(msg, "name", None),
+                                "call_id": call_id,
+                                "name": tool_name,
                                 "preview": content_str[:400],
                                 "content": content_str,
+                                "result": parsed_result,
+                                "duration_seconds": tool_duration,
+                                "elapsed_seconds": tool_duration,
+                                "status": step_status,
                             })
                         elif msg_type == "AIMessage" and msg.content:
                             events.append({
@@ -339,13 +412,21 @@ async def stream_ask(raw_tools, question: str):
             yield {
                 "type": "done",
                 "answer": final_answer,
+                "trace": trace_records,
+                "retried": retried,
                 "duration_seconds": round(time.time() - overall_start, 2),
             }
             return
 
         except Exception as e:
             if _is_nonexistent_tool_error(e) and attempt == 1:
-                yield {"type": "retry", "attempt": 2, "error": str(e)}
+                retried = True
+                yield {
+                    "type": "retry",
+                    "attempt": 2,
+                    "reason": "invalid tool call, retrying once",
+                    "error": str(e),
+                }
                 continue
             raise
 
